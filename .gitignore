@@ -1,0 +1,4 @@
+.pycache/
+.sync_state/
+.venv/
+.uv-cache/

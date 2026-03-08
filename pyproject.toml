@@ -1,0 +1,9 @@
+[project]
+name = "things3-syncer"
+version = "0.1.0"
+description = "Sync Slack Lists into Things3"
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.uv]
+package = false
