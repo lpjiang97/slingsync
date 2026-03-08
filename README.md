@@ -1,62 +1,121 @@
 # Slack List -> Things3 Sync
 
-`sync_slack_list_to_things.py` pulls Slack List items and creates Things3 to-dos.
+`slingsync` pulls Slack List items and creates Things3 to-dos.
 
 ## What It Does
 
 - Reads Slack List items using `slackLists.items.list`.
 - Creates Things3 to-dos via AppleScript.
-- Avoids duplicates using a local state file (`.sync_state/...json`).
-- By default, deletes previously synced Things3 to-dos if source Slack items are gone (`--delete-missing` enabled by default).
+- Avoids duplicates using a persisted state file.
+- By default, deletes previously synced Things3 to-dos if the Slack item is gone or marked completed (`--delete-missing` enabled by default).
+- By default, runs two-way completion sync: marks Slack items completed when mapped Things to-dos are completed (`--two-way-sync` enabled by default).
 
 ## Requirements
 
 - macOS with Things3 installed.
 - Python 3.9+.
-- `uv` installed ([docs](https://docs.astral.sh/uv/)).
+- `uv` installed ([docs](https://docs.astral.sh/uv/)) only if you use `uv tool`, `uvx`, or `uv run`.
 - Slack token with `lists:read`.
+- For two-way completion sync, token also needs `lists:write`.
 
-## Setup (uv-managed venv)
+## Install from PyPI
 
-```bash
-cd /path/to/things3_syncer
-uv venv
-uv sync
-```
-
-Run commands either with activation:
+### pip
 
 ```bash
-source .venv/bin/activate
-python sync_slack_list_to_things.py --help
+pip install slingsync
+slingsync --help
 ```
 
-Or directly with `uv run`:
+### uv tool
 
 ```bash
-uv run python sync_slack_list_to_things.py --help
+uv tool install slingsync
+slingsync --help
 ```
 
-# Common Runs
+### Slack Setup
+
+1. Create app: [api.slack.com/apps](https://api.slack.com/apps)
+2. Add scope `lists:read`
+3. Install/reinstall app to workspace
+4. Copy token (`xoxb-...` or user token)
+
+### IDs You Need
+
+#### How to find List ID and Team ID
+
+1. Open the Slack List in your browser.
+2. Copy the URL. It looks like:
+   - `https://XXX.slack.com/lists/TXXX/FXXX`
+3. Extract:
+   - Team ID: the `T...` segment (workspace/team)
+   - List ID: the `F...` segment (the list itself)
+
+Use in config:
+
+- Required: set `list_id` in your config JSON.
+- Recommended: set `team_id` in your config JSON.
+
+## Config File
+
+No repo clone is required for the global config flow.
+
+Config lookup order:
+
+1. `--config /path/to/config.json`
+2. `$SLINGSYNC_CONFIG`
+3. `~/.config/slingsync/config.json`
+
+### Global config
+
+First run bootstrap:
+
+```bash
+slingsync --dry-run
+```
+
+If `~/.config/slingsync/config.json` does not exist, the command auto-creates it with empty keys.
+Then edit `~/.config/slingsync/config.json`.
+
+Then set values:
+
+```json
+{
+  "slack_token": "xoxb-XXX",
+  "list_id": "FXXX",
+  "team_id": "TXXX",
+  "assigned_user_id": "UXXX"
+}
+```
+
+Look up your Slack member ID (for `assigned_user_id`):
+
+```bash
+curl -sS -G https://slack.com/api/users.lookupByEmail \
+  -H "Authorization: Bearer xoxb-XXX" \
+  --data-urlencode "email=you@XXX.com"
+```
+
+Read `user.id` from the response and put it in your config file.
+If you get `missing_scope`, add `users:read.email` (and usually `users:read`) then reinstall the app.
+`assigned_user_id` is used when you pass `--filter-assigned-user-id`.
+
+## Common Runs
 
 ### Minimal run
 
 ```bash
-uv run python sync_slack_list_to_things.py \
-  --slack-token "$SLACK_TOKEN" \
-  --list-id "FXXX" \
-  --team-id "TXXX"
+uv run slingsync \
+  --dry-run
 ```
 
-### Dry run + open items + assigned to specific user + deadline mapping
+### Dry run + open items + configured assignee filter + deadline mapping
 
 ```bash
-uv run python sync_slack_list_to_things.py \
-  --slack-token "$SLACK_TOKEN" \
-  --list-id "FXXX" \
-  --team-id "TXXX" \
+uv run slingsync \
   --filter-completed false \
-  --filter-assigned-user-id "UXXX" \
+  --filter-assigned-user-id \
   --deadline-column "todo_due_date" \
   --dry-run
 ```
@@ -64,24 +123,26 @@ uv run python sync_slack_list_to_things.py \
 ### Default behavior includes deletion reconcile (preview first)
 
 ```bash
-uv run python sync_slack_list_to_things.py \
-  --slack-token "$SLACK_TOKEN" \
-  --list-id "FXXX" \
-  --team-id "TXXX" \
+uv run slingsync \
   --filter-completed false \
-  --filter-assigned-user-id "UXXX" \
+  --filter-assigned-user-id \
   --dry-run
 ```
 
 Remove `--dry-run` to apply.
 
+### Disable Two-way completion sync
+
+```bash
+uv run slingsync \
+  --no-two-way-sync \
+  --dry-run
+```
+
 ### Disable deletion reconcile
 
 ```bash
-uv run python sync_slack_list_to_things.py \
-  --slack-token "$SLACK_TOKEN" \
-  --list-id "FXXX" \
-  --team-id "TXXX" \
+uv run slingsync \
   --no-delete-missing
 ```
 
@@ -89,9 +150,10 @@ uv run python sync_slack_list_to_things.py \
 
 ### Slack
 
-- `--slack-token`: Slack token (or set `SLACK_TOKEN`).
-- `--list-id`: Slack List ID `F...` (or `SLACK_LIST_ID`).
-- `--team-id`: Slack Team ID `T...` (or `SLACK_TEAM_ID`).
+- `--config`: explicit config JSON path (highest priority).
+- `$SLINGSYNC_CONFIG`: config JSON path env override.
+- Default config path: `~/.config/slingsync/config.json`.
+- Config values: `slack_token`, `list_id`, optional `team_id`, optional `assigned_user_id`.
 - `--include-archived`: Include archived Slack items.
 - `--lookup-user-id`: Lookup Slack member ID by email and exit.
 - `--lookup-email`: Email for `--lookup-user-id`.
@@ -106,7 +168,8 @@ uv run python sync_slack_list_to_things.py \
 - `--status-column`: Column key/id for status.
 - `--filter-completed {true|false|open|completed|...}`: include only matching completion state.
 - `--filter-assigned-user`: match assignee by name substring (case-insensitive).
-- `--filter-assigned-user-id`: match assignee by Slack user ID.
+- `--filter-assigned-user-id` / `--no-filter-assigned-user-id`: enable/disable assignee filter by configured Slack member ID.
+  If enabled and no `assigned_user_id` is set in the resolved config file, the script exits with an error.
 - `--filter-status`: include only status value.
 - `--exclude-status`: exclude status value.
 - `--debug-filter-fields`: print parsed status/assignee/completed fields per item.
@@ -122,7 +185,9 @@ uv run python sync_slack_list_to_things.py \
 - `--dry-run`: Preview only, no writes.
 - `--state-file`: Custom state file path.
 - `--max-items`: Process only first N fetched items.
+- `--two-way-sync` / `--no-two-way-sync`: enable/disable pushing Things completion back to Slack (default: enabled).
 - `--delete-missing` / `--no-delete-missing`: enable/disable deletion reconcile (default: enabled).
+- Reconcile deletes when a previously synced Slack item is either missing from the list or marked completed.
 
 Safety rule:
 
@@ -133,66 +198,18 @@ Safety rule:
 
 Default:
 
-- `./.sync_state/slack_to_things_<LIST_ID>.json`
+- `~/.config/slingsync/state/slack_to_things_<LIST_ID>.json`
 
 Use `--state-file` to override.
-
-## Slack Setup
-
-1. Create app: [api.slack.com/apps](https://api.slack.com/apps)
-2. Add scope `lists:read`
-3. Install/reinstall app to workspace
-4. Copy token (`xoxb-...` or user token)
-
-## IDs You Need
-
-### How to find List ID and Team ID
-
-1. Open the Slack List in your browser.
-2. Copy the URL. It looks like:
-   - `https://XXX.slack.com/lists/TXXX/FXXX`
-3. Extract:
-   - Team ID: the `T...` segment (workspace/team)
-   - List ID: the `F...` segment (the list itself)
-
-Use in script:
-
-- Required: `--list-id FXXX`
-- Recommended: `--team-id TXXX`
 
 Quick API check:
 
 ```bash
 curl -sS -X POST https://slack.com/api/slackLists.items.list \
-  -H "Authorization: Bearer $SLACK_TOKEN" \
+  -H "Authorization: Bearer xoxb-XXX" \
   -H "Content-Type: application/json; charset=utf-8" \
   -d '{"list_id":"FXXX","team_id":"TXXX","limit":1}'
 ```
-
-## Get Slack User ID (curl commands)
-
-### 1) Verify token identity
-
-```bash
-curl -sS -H "Authorization: Bearer $SLACK_TOKEN" https://slack.com/api/auth.test
-```
-
-This returns token identity (often bot/app user for bot tokens).
-
-### 2) Look up member ID by email
-
-```bash
-curl -sS -G https://slack.com/api/users.lookupByEmail \
-  -H "Authorization: Bearer $SLACK_TOKEN" \
-  --data-urlencode "email=you@XXX.com"
-```
-
-Read `user.id` from response.
-
-If you get `missing_scope`, add scopes and reinstall app:
-
-- `users:read.email`
-- `users:read` (recommended)
 
 ## Automation Permission
 

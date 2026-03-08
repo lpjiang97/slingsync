@@ -1,4 +1,9 @@
 .pycache/
+__pycache__/
 .sync_state/
 .venv/
 .uv-cache/
+.sync_config.json
+build/
+dist/
+*.egg-info/

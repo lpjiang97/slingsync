@@ -3,6 +3,6 @@ revision = 3
 requires-python = ">=3.9"
 
 [[package]]
-name = "things3-syncer"
-version = "0.1.0"
-source = { virtual = "." }
+name = "slingsync"
+version = "0.2"
+source = { editable = "." }
